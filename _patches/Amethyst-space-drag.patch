@@ -1,0 +1,83 @@
+--- a/Silica/Sources/SIWindow.m
++++ b/Silica/Sources/SIWindow.m
+@@ -224,41 +224,59 @@
+         .y = windowFrame.origin.y + fabs(windowFrame.origin.y - CGRectGetMinY(minimizeButtonFrame)) / 2.0
+     };
+ 
++    pid_t pid = self.processIdentifier;
++    NSRunningApplication *owner = pid > 0 ? [NSRunningApplication runningApplicationWithProcessIdentifier:pid] : nil;
++    BOOL isWeChat = [owner.bundleIdentifier isEqualToString:@"com.tencent.xinWeChat"];
++
++    CGEventRef cursorEvent = CGEventCreate(NULL);
++    if (!cursorEvent) return;
++    CGPoint startingCursorPoint = CGEventGetLocation(cursorEvent);
++    CFRelease(cursorEvent);
++
++    const int64_t dragDeltaY = -5;
++    CGPoint releasePoint = mouseCursorPoint;
++    if (isWeChat) releasePoint.y += dragDeltaY;
+     CGEventRef mouseMoveEvent = CGEventCreateMouseEvent(NULL, kCGEventMouseMoved, mouseCursorPoint, kCGMouseButtonLeft);
+-    CGEventRef mouseDragEvent = CGEventCreateMouseEvent(NULL, kCGEventLeftMouseDragged, mouseCursorPoint, kCGMouseButtonLeft);
+     CGEventRef mouseDownEvent = CGEventCreateMouseEvent(NULL, kCGEventLeftMouseDown, mouseCursorPoint, kCGMouseButtonLeft);
+-    CGEventRef mouseUpEvent = CGEventCreateMouseEvent(NULL, kCGEventLeftMouseUp, mouseCursorPoint, kCGMouseButtonLeft);
+-    
++    CGEventRef mouseUpEvent = CGEventCreateMouseEvent(NULL, kCGEventLeftMouseUp, releasePoint, kCGMouseButtonLeft);
+     CGEventSetFlags(mouseMoveEvent, 0);
+     CGEventSetFlags(mouseDownEvent, 0);
+     CGEventSetFlags(mouseUpEvent, 0);
+ 
+-    // Move the mouse into place at the window's toolbar
+     CGEventPost(kCGHIDEventTap, mouseMoveEvent);
+-    // Mouse down to set up the drag
+     CGEventPost(kCGHIDEventTap, mouseDownEvent);
+-    // Drag event to grab hold of the window
+-    CGEventPost(kCGHIDEventTap, mouseDragEvent);
++    CFRelease(mouseMoveEvent);
++    CFRelease(mouseDownEvent);
+ 
+-    // Make a slight delay to make sure the window is grabbed
+-    double delayInSeconds = 0.05;
+-    dispatch_time_t popTime = dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delayInSeconds * NSEC_PER_SEC));
+-    dispatch_after(popTime, dispatch_get_main_queue(), ^(void){
+-        // Send the shortcut command to get Mission Control to switch spaces from under the window
++    dispatch_queue_t queue = dispatch_get_main_queue();
++    dispatch_block_t switchSpace = ^{
+         [SISystemWideElement switchToSpaceWithEvent:event];
+-        
+-        // Make a slight delay to finish the space transition animation
+-        double delayInSeconds = 0.4;
+-        dispatch_time_t popTime = dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delayInSeconds * NSEC_PER_SEC));
+-        dispatch_after(popTime, dispatch_get_main_queue(), ^(void){
+-            // Let go of the window.
++        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 400 * NSEC_PER_MSEC), queue, ^{
+             CGEventPost(kCGHIDEventTap, mouseUpEvent);
+             CFRelease(mouseUpEvent);
++            CGEventRef restoreEvent = CGEventCreateMouseEvent(NULL, kCGEventMouseMoved, startingCursorPoint, kCGMouseButtonLeft);
++            if (restoreEvent) {
++                CGEventSetFlags(restoreEvent, 0);
++                CGEventPost(kCGHIDEventTap, restoreEvent);
++                CFRelease(restoreEvent);
++            }
+         });
+-    });
++    };
+ 
+-    CFRelease(mouseMoveEvent);
+-    CFRelease(mouseDownEvent);
++    if (!isWeChat) {
++        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC), queue, switchSpace);
++        return;
++    }
++
++    // WeChat needs a real drag before the window can follow the space switch.
++    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_MSEC), queue, ^{
++        CGEventRef drag = CGEventCreateMouseEvent(NULL, kCGEventLeftMouseDragged, releasePoint, kCGMouseButtonLeft);
++        CGEventSetFlags(drag, 0);
++        CGEventSetIntegerValueField(drag, kCGMouseEventDeltaY, dragDeltaY);
++        CGEventPost(kCGHIDEventTap, drag);
++        CFRelease(drag);
++        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC), queue, switchSpace);
++    });
+ }
+ 
+ #pragma mark Window Actions

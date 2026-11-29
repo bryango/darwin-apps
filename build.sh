@@ -213,14 +213,19 @@ cp() { /bin/cp "$@"; }
 
 (
   cd ./Amethyst
-  patch < ../_patches/Amethyst-dont-lint.patch
-  xcodebuild -workspace Amethyst.xcworkspace -scheme Amethyst \
-    "${FLAG_RELEASE[@]}" \
-    "${FLAG_DERIVED_DATA[@]}" \
+  amethyst_build=(-workspace Amethyst.xcworkspace -scheme Amethyst
+    "${FLAG_RELEASE[@]}" "${FLAG_DERIVED_DATA[@]}" -onlyUsePackageVersionsFromResolvedFile)
+  xcodebuild "${amethyst_build[@]}" -resolvePackageDependencies
+  silica=./DerivedData/SourcePackages/checkouts/silica
+  drag_patch="$PWD/../_patches/Amethyst-space-drag.patch"
+  git -C "$silica" apply "$drag_patch"
+  trap 'git -C "$silica" apply -R "$drag_patch"' EXIT
+  git apply ../_patches/Amethyst-dont-lint.patch
+  trap 'git apply -R ../_patches/Amethyst-dont-lint.patch; git -C "$silica" apply -R "$drag_patch"' EXIT
+  xcodebuild "${amethyst_build[@]}" \
     "$SET_DEVELOPMENT_TEAM" \
     "$SET_CODE_SIGN_IDENTITY"
   /bin/cp -acf "$DERIVED_RELEASE"/Amethyst.app ../"$ARCHIVE_APPS"
-  git restore Amethyst.xcodeproj
 )
 
 (
